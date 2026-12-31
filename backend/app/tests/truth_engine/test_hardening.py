@@ -636,3 +636,84 @@ def test_unavailable_three_times_raises_after_three_attempts():
             AnalyzeRequest(project_type=ProjectType.WEBSITE, raw_text="I need a website.")
         )
     assert len(fake.calls) == 3
+
+
+# --- 12. Safe diagnostic logging for Gemini ConfigError ---
+
+
+def test_gemini_config_error_logs_sanitized_upstream_details(monkeypatch, caplog):
+    api_key = "my-configured-secret-key-999"
+
+    class FakeAPIError(Exception):
+        def __init__(self):
+            super().__init__("API error")
+            self.code = 400
+            self.status = "INVALID_ARGUMENT"
+            self.message = (
+                f"Bad request with key {api_key} and AIzaSyFakeExampleKey123456 "
+                + ("x" * 400)
+            )
+
+    class FakeHttpOptions:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+    class FakeGenerateContentConfig:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+    class FakeModels:
+        def generate_content(self, **kwargs):
+            raise FakeAPIError()
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.models = FakeModels()
+
+    fake_types = pytypes.ModuleType("google.genai.types")
+    fake_types.HttpOptions = FakeHttpOptions
+    fake_types.GenerateContentConfig = FakeGenerateContentConfig
+
+    fake_genai = pytypes.ModuleType("google.genai")
+    fake_genai.Client = FakeClient
+    fake_genai.types = fake_types
+
+    fake_google = pytypes.ModuleType("google")
+    fake_google.genai = fake_genai
+
+    monkeypatch.setitem(sys.modules, "google", fake_google)
+    monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", fake_types)
+
+    client = GeminiModelClient(model="gemini-helium", api_key=api_key)
+    with caplog.at_level(logging.WARNING, logger="briefready.truth_engine"):
+        with pytest.raises(ConfigError) as exc_info:
+            client.generate(
+                system_instruction="sys",
+                payload={"segments": [{"text": "CLIENT_TEXT_SHOULD_NOT_APPEAR"}]},
+                response_schema={"type": "object"},
+                thinking_level="low",
+                max_output_tokens=100,
+                timeout_seconds=5.0,
+            )
+
+    # Public error envelope message remains unchanged
+    assert exc_info.value.message == "Gemini rejected request configuration or schema"
+    assert exc_info.value.code == "CONFIG_ERROR"
+    assert exc_info.value.retryable is False
+
+    import json as _json
+
+    records = [r for r in caplog.records if "gemini_config_error" in r.getMessage()]
+    assert len(records) == 1
+    logged = _json.loads(records[0].getMessage())
+    assert logged["event"] == "gemini_config_error"
+    assert logged["model_id"] == "gemini-helium"
+    assert logged["upstream_http_status"] == 400
+    assert logged["upstream_status"] == "INVALID_ARGUMENT"
+    assert isinstance(logged["upstream_message"], str)
+    assert len(logged["upstream_message"]) <= 300
+    assert "[REDACTED_KEY]" in logged["upstream_message"]
+    assert api_key not in records[0].getMessage()
+    assert "AIza" not in records[0].getMessage()
+    assert "CLIENT_TEXT_SHOULD_NOT_APPEAR" not in records[0].getMessage()

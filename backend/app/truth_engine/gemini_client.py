@@ -1,7 +1,9 @@
 ﻿from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 from typing import Any
 
 from .model_client import (
@@ -17,6 +19,17 @@ from .model_client import (
 
 _BLOCK_FINISH_REASONS = {"safety", "blocklist", "prohibited_content", "recitation", "spii"}
 _TRUNC_FINISH_REASONS = {"max_tokens", "length"}
+_API_KEY_RE = re.compile(r"AIza[0-9A-Za-z_\-]{10,}")
+logger = logging.getLogger("briefready.truth_engine")
+
+
+def _sanitize_upstream_message(raw: object, api_key: str) -> str:
+    text = str(raw or "")
+    if api_key:
+        text = text.replace(api_key, "[REDACTED_KEY]")
+    text = _API_KEY_RE.sub("[REDACTED_KEY]", text)
+    text = " ".join(text.split())
+    return text[:300]
 _STRIPPED_SCHEMA_KEYS = {
     "additionalProperties",
     "$defs",
@@ -208,6 +221,24 @@ class GeminiModelClient:
             if status_code == 429 or "429" in msg or "rate" in msg or "resource_exhausted" in msg:
                 raise RateLimited("Gemini rate limit exceeded", retry_after_seconds=_extract_retry_after(e)) from e
             if status_code in (400, 401, 403, 404) or "invalid_argument" in msg:
+                upstream_status = getattr(e, "status", None)
+                upstream_message = getattr(e, "message", None)
+                logger.warning(
+                    json.dumps(
+                        {
+                            "event": "gemini_config_error",
+                            "model_id": self.model,
+                            "upstream_http_status": status_code,
+                            "upstream_status": _sanitize_upstream_message(upstream_status, self.api_key)
+                            if upstream_status is not None
+                            else None,
+                            "upstream_message": _sanitize_upstream_message(upstream_message, self.api_key)
+                            if upstream_message is not None
+                            else None,
+                        },
+                        ensure_ascii=False,
+                    )
+                )
                 raise ConfigError("Gemini rejected request configuration or schema") from e
             if "blocked" in msg or "safety" in msg:
                 raise Blocked("Gemini refused the request") from e
