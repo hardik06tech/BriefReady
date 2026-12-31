@@ -7,8 +7,8 @@ from app.api import truth_engine_router
 
 
 def test_config_error_when_no_model_env(monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", "")
-    monkeypatch.setenv("GEMINI_MODEL", "")
+    monkeypatch.setenv("NVIDIA_API_KEY", "")
+    monkeypatch.setenv("NVIDIA_MODEL", "")
     client = TestClient(app)
     r = client.post("/v1/analyze", json={"project_type": "website", "raw_text": "I need a website."})
     assert r.status_code == 500

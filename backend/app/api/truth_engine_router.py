@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from ..truth_engine.engine import EngineConfig, TruthEngine
-from ..truth_engine.gemini_client import GeminiModelClient
+from ..truth_engine.nvidia_client import DEFAULT_NVIDIA_MODEL, NvidiaModelClient
 from ..truth_engine.model_client import (
     Blocked,
     ConfigError,
@@ -50,11 +50,11 @@ def _is_input_too_large(exc: ValidationError) -> bool:
 
 def _get_engine() -> TruthEngine:
     # Real client is constructed only when endpoint is called.
-    client = GeminiModelClient(
-        model=os.environ.get("GEMINI_MODEL", "").strip() or None,
-        api_key=os.environ.get("GEMINI_API_KEY", "").strip() or None,
+    client = NvidiaModelClient(
+        model=os.environ.get("NVIDIA_MODEL", "").strip() or DEFAULT_NVIDIA_MODEL,
+        api_key=os.environ.get("NVIDIA_API_KEY", "").strip() or None,
     )
-    return TruthEngine(client, EngineConfig())
+    return TruthEngine(client, EngineConfig(max_output_tokens=16384))
 
 
 @router.post("/analyze")

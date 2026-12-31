@@ -5,7 +5,7 @@ import type {
 } from "./truthEngineTypes";
 
 const DEFAULT_API_BASE_URL = "http://localhost:8000";
-const REQUEST_TIMEOUT_MS = 80_000;
+const REQUEST_TIMEOUT_MS = 160_000;
 
 export class TruthEngineApiError extends Error {
   readonly code: string;
