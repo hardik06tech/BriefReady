@@ -164,12 +164,40 @@ def _number_tokens(text: str) -> set[str]:
     return tokens
 
 
+_KNOWN_TECH_RE = re.compile(
+    r"\b(?:Stripe|PayPal|Razorpay|Shopify|WooCommerce|WordPress|React|Next\.js|Node\.js|"
+    r"AWS|Firebase|Supabase|Twilio|SendGrid|WhatsApp|Slack|HubSpot|Salesforce|Zoho|"
+    r"Jira|Figma|Webflow|Wix|Squarespace|Magento|Laravel|Django|Flutter)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_sentence_start(text: str, start: int) -> bool:
+    if start == 0:
+        return True
+    prefix = text[:start].rstrip()
+    return not prefix or prefix[-1] in ".!?\n"
+
+
+def _is_brand_or_acronym(word: str) -> bool:
+    if any(ch.isdigit() or ch in "+.#-" for ch in word):
+        return True
+    if word.isupper() and len(word) >= 2:
+        return True
+    # Mixed case beyond initial capital (e.g., PayPal, WordPress, WhatsApp, MySQL)
+    if any(ch.isupper() for ch in word[1:]):
+        return True
+    return False
+
+
 def _named_tokens(text: str) -> set[str]:
-    # crude: capitalized words / known tech-like tokens / currency symbols+amounts
-    tokens = set()
+    tokens: set[str] = set()
     for m in re.finditer(r"\b[A-Z][A-Za-z0-9+.#-]{2,}\b", text):
-        tokens.add(m.group(0).casefold())
-    for m in re.finditer(r"\b(?:Stripe|PayPal|Razorpay|Shopify|WooCommerce|WordPress|React|Next\.js|Node\.js)\b", text, re.IGNORECASE):
+        word = m.group(0)
+        if _is_sentence_start(text, m.start()) and not _is_brand_or_acronym(word):
+            continue
+        tokens.add(word.casefold())
+    for m in _KNOWN_TECH_RE.finditer(text):
         tokens.add(m.group(0).casefold())
     return tokens
 

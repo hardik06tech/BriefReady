@@ -13,6 +13,24 @@ SECRET_PATTERNS = [
 ]
 EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 PHONE_RE = re.compile(r"(?<!\w)(?:\+?\d[\d\s().-]{7,}\d)(?!\w)")
+_DATE_RE = re.compile(r"^(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})$")
+_CURRENCY_PREFIX_RE = re.compile(r"(?:[₹$€£]|(?i:\b(?:rs\.?|inr|usd|eur|gbp)))\s*$")
+
+
+def _is_likely_phone(text: str, start: int, end: int) -> bool:
+    candidate = text[start:end].strip()
+    if _DATE_RE.match(candidate):
+        return False
+    prefix = text[max(0, start - 6) : start]
+    if _CURRENCY_PREFIX_RE.search(prefix):
+        return False
+    digits = re.sub(r"\D", "", candidate)
+    if len(digits) < 7 or len(digits) > 15:
+        return False
+    has_formatting = candidate.startswith("+") or any(ch in candidate for ch in " ()-.")
+    if not has_formatting and len(digits) != 10:
+        return False
+    return True
 
 
 @dataclass
@@ -79,6 +97,8 @@ def _mask_text(text: str) -> tuple[str, list[int], list[int]]:
                 continue
             # avoid masking inside existing placeholders
             if text[max(0, start - 1):start] == "[" and text[end:end + 1] == "]":
+                continue
+            if kind == "phone" and not _is_likely_phone(text, start, end):
                 continue
             matches.append((start, end, kind))
 

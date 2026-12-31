@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from .model_client import InvariantError
 from .preprocess import PreparedSegment
 from .resources import load_vague_terms
 from .schemas_model import ExtractResponse
@@ -94,6 +95,7 @@ def build_result(
     model_id: str | None,
     prompt_version: str,
     call_count: int,
+    max_questions: int = 5,
 ) -> AnalysisResult:
     state = BuildState()
     segments = [p.segment for p in prepared_segments]
@@ -361,7 +363,7 @@ def build_result(
         missing_items=state.missing_items,
         contradictions=[],
         ai_suggestions=[],
-        questions=state.questions[:5],
+        questions=state.questions[:max_questions],
         deferred_target_ids=[],
         uncovered_text=state.uncovered_text,
         summary=summary,
@@ -382,20 +384,20 @@ def _assert_invariants(result: AnalysisResult, *, seg_by_id: dict[str, Any]) -> 
     # 1. each requirement has evidence and quote equals slice
     for req in result.requirements:
         if not req.evidence:
-            raise ValueError("invariant: requirement missing evidence")
+            raise InvariantError("requirement_missing_evidence")
         for ev in req.evidence:
             seg = seg_by_id.get(ev.segment_id)
             if seg is None:
-                raise ValueError("invariant: unknown evidence segment")
+                raise InvariantError("unknown_evidence_segment")
             chars = list(seg.text)
             if ev.start < 0 or ev.end > len(chars) or ev.end <= ev.start:
-                raise ValueError("invariant: bad evidence offsets")
+                raise InvariantError("bad_evidence_offsets")
             if "".join(chars[ev.start : ev.end]) != ev.quote:
-                raise ValueError("invariant: evidence quote mismatch")
+                raise InvariantError("evidence_quote_mismatch")
             # 2. no evidence points to provider segment alone
             if seg.author_role == AuthorRole.PROVIDER:
                 # provider evidence is only allowed in ProviderStatement, not Requirement
-                raise ValueError("invariant: requirement cites provider segment")
+                raise InvariantError("requirement_cites_provider_segment")
     # 4. confirmed has no open ambiguity or contradiction
     amb_by_id = {a.id: a for a in result.ambiguities}
     contra_by_id = {c.id: c for c in result.contradictions}
@@ -404,11 +406,11 @@ def _assert_invariants(result: AnalysisResult, *, seg_by_id: dict[str, Any]) -> 
             for aid in req.ambiguity_ids:
                 amb = amb_by_id.get(aid)
                 if amb and amb.state.value == "open":
-                    raise ValueError("invariant: confirmed has open ambiguity")
+                    raise InvariantError("confirmed_has_open_ambiguity")
             for cid in req.contradiction_ids:
                 con = contra_by_id.get(cid)
                 if con and con.state.value == "open":
-                    raise ValueError("invariant: confirmed has open contradiction")
+                    raise InvariantError("confirmed_has_open_contradiction")
     # 5. no slot both covered and missing
     covered = set()
     for req in result.requirements:
@@ -417,22 +419,22 @@ def _assert_invariants(result: AnalysisResult, *, seg_by_id: dict[str, Any]) -> 
         covered.update(req.slot_ids)
     missing = {m.slot_id for m in result.missing_items}
     if covered & missing:
-        raise ValueError("invariant: slot both covered and missing")
+        raise InvariantError("slot_both_covered_and_missing")
     # 6. question targets exist
     missing_ids = {m.id for m in result.missing_items}
     amb_ids = set(amb_by_id.keys())
     contra_ids = set(contra_by_id.keys())
     for q in result.questions:
         if q.target_type == QuestionTarget.MISSING and q.target_id not in missing_ids:
-            raise ValueError("invariant: question target missing")
+            raise InvariantError("question_target_missing")
         if q.target_type == QuestionTarget.AMBIGUITY and q.target_id not in amb_ids:
-            raise ValueError("invariant: question target missing")
+            raise InvariantError("question_target_missing")
         if q.target_type == QuestionTarget.CONTRADICTION and q.target_id not in contra_ids:
-            raise ValueError("invariant: question target missing")
+            raise InvariantError("question_target_missing")
     # 7. summary matches
     if result.summary.confirmed != sum(1 for r in result.requirements if r.status == RequirementStatus.CONFIRMED and not r.superseded_by):
-        raise ValueError("invariant: summary confirmed mismatch")
+        raise InvariantError("summary_confirmed_mismatch")
     if result.summary.unclear != sum(1 for r in result.requirements if r.status == RequirementStatus.UNCLEAR and not r.superseded_by):
-        raise ValueError("invariant: summary unclear mismatch")
+        raise InvariantError("summary_unclear_mismatch")
     if result.summary.missing != len([m for m in result.missing_items if not m.deferred]):
-        raise ValueError("invariant: summary missing mismatch")
+        raise InvariantError("summary_missing_mismatch")

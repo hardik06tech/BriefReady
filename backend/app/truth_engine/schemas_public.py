@@ -30,7 +30,7 @@ class AnalyzeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     project_type: ProjectType
-    raw_text: str | None = Field(default=None, min_length=1, max_length=20000)
+    raw_text: str | None = None
     messages: list[InputMessage] | None = Field(default=None, min_length=1, max_length=200)
     participants: dict[str, Literal["client", "provider"]] = Field(default_factory=dict)
     default_author_role: AuthorRole = AuthorRole.CLIENT
@@ -45,11 +45,11 @@ class AnalyzeRequest(BaseModel):
         if has_text:
             self.raw_text = self.raw_text.strip()  # type: ignore[union-attr]
             if len(self.raw_text) > 20000:
-                raise ValueError("raw_text exceeds 20000 characters after trimming")
+                raise ValueError("INPUT_TOO_LARGE: raw_text exceeds 20000 characters after trimming")
         if has_messages:
             total = sum(len(m.text) for m in self.messages or [])
             if total > 20000:
-                raise ValueError("messages total text exceeds 20000 characters")
+                raise ValueError("INPUT_TOO_LARGE: messages total text exceeds 20000 characters")
         return self
 
 

@@ -202,7 +202,8 @@ def test_ut21_dependent_slot_listed_when_parent_included():
 
 
 def test_ut32_invalid_model_output_raises():
-    engine = TruthEngine(FakeModelClient([InvalidOutput("bad")]))
+    # Per spec §11, InvalidOutput gets 1 retry (2 total attempts) before raising.
+    engine = TruthEngine(FakeModelClient([InvalidOutput("bad"), InvalidOutput("still bad")]))
     req = AnalyzeRequest(project_type=ProjectType.WEBSITE, raw_text="I need a website.")
     with pytest.raises(InvalidOutput):
         engine.analyze(req)
@@ -219,8 +220,8 @@ def test_ut33_truncated_and_blocked_raise():
 
 
 def test_malformed_json_like_schema_error():
-    # model returns wrong shape -> invalid output
-    engine = TruthEngine(FakeModelClient([{"not_items": []}]))
+    # model returns wrong shape twice (initial + 1 retry) -> invalid output
+    engine = TruthEngine(FakeModelClient([{"not_items": []}, {"not_items": []}]))
     req = AnalyzeRequest(project_type=ProjectType.WEBSITE, raw_text="I need a website.")
     with pytest.raises(InvalidOutput):
         engine.analyze(req)
