@@ -20,7 +20,7 @@ from .model_client import (
 )
 
 NVIDIA_INVOKE_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
-DEFAULT_NVIDIA_MODEL = "moonshotai/kimi-k3.1-pro"
+DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 _API_KEY_RE = re.compile(r"nvapi-[0-9A-Za-z_\-]{10,}")
 _CODE_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)
 logger = logging.getLogger("briefready.truth_engine")

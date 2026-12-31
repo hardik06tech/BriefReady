@@ -54,7 +54,12 @@ def _get_engine() -> TruthEngine:
         model=os.environ.get("NVIDIA_MODEL", "").strip() or DEFAULT_NVIDIA_MODEL,
         api_key=os.environ.get("NVIDIA_API_KEY", "").strip() or None,
     )
-    return TruthEngine(client, EngineConfig(max_output_tokens=16384))
+    return TruthEngine(client, EngineConfig(
+        max_output_tokens=16384,
+        timeout_seconds=120,
+        total_timeout_seconds=150,
+        max_transient_retries=1,
+        ))
 
 
 @router.post("/analyze")
