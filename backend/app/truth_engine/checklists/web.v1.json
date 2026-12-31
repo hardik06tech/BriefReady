@@ -1,0 +1,51 @@
+﻿{
+  "version": "web.v1",
+  "slots": [
+    {"slot_id":"project.goal","label":"Project goal","category":"deliverable","blocks":"quote","project_types":["website","web_app"],"order":1,"question":"What is the main goal of this project?","why":"The goal defines what success looks like.","answer_type":"free_text","options":[]},
+    {"slot_id":"pages.scope","label":"Pages or screens","category":"deliverable","blocks":"quote","project_types":["website","web_app"],"order":2,"question":"Which pages or screens do you need?","why":"Page/screen scope affects effort and quote.","answer_type":"free_text","options":[]},
+    {"slot_id":"features.core","label":"Core features","category":"feature","blocks":"quote","project_types":["website","web_app"],"order":3,"question":"Which core features must be included?","why":"Features determine build scope.","answer_type":"free_text","options":[]},
+    {"slot_id":"users.accounts","label":"User accounts","category":"feature","blocks":"quote","project_types":["website","web_app"],"order":4,"question":"Do users need to create accounts or log in?","why":"Accounts affect design, security, and build effort.","answer_type":"single_choice","options":[
+      {"id":"yes","label":"Yes, accounts/login needed","statement":"User accounts/login are required.","polarity":"include"},
+      {"id":"no","label":"No accounts/login","statement":"User accounts/login are not required.","polarity":"exclude"}
+    ]},
+    {"slot_id":"payments.required","label":"Payments required","category":"feature","blocks":"quote","project_types":["website","web_app"],"order":5,"question":"Do you need to accept payments?","why":"Payments change scope, integrations, and compliance.","answer_type":"single_choice","options":[
+      {"id":"yes","label":"Yes, payments required","statement":"Payment acceptance is required.","polarity":"include"},
+      {"id":"no","label":"No payments","statement":"Payment acceptance is not required.","polarity":"exclude"}
+    ]},
+    {"slot_id":"payments.methods","label":"Payment methods","category":"feature","blocks":"quote","project_types":["website","web_app"],"depends_on":{"slot_id":"payments.required","polarity":"include"},"order":6,"question":"Which payment methods do you need?","why":"Payment methods determine integrations.","answer_type":"multi_choice","options":[
+      {"id":"upi","label":"UPI","statement":"UPI payment method is required.","polarity":"include"},
+      {"id":"cards","label":"Credit/debit cards","statement":"Credit/debit card payments are required.","polarity":"include"},
+      {"id":"netbanking","label":"Net banking","statement":"Net banking payments are required.","polarity":"include"},
+      {"id":"wallets","label":"Wallets","statement":"Wallet payments are required.","polarity":"include"}
+    ]},
+    {"slot_id":"commerce.catalogue","label":"Product/catalogue management","category":"feature","blocks":"quote","project_types":["website","web_app"],"depends_on":{"slot_id":"payments.required","polarity":"include"},"order":7,"question":"How will products/services be managed?","why":"Catalogue management affects admin and data scope.","answer_type":"free_text","options":[]},
+    {"slot_id":"admin.management","label":"Admin management","category":"feature","blocks":"quote","project_types":["website","web_app"],"order":8,"question":"Do you need an admin area to manage content or data?","why":"Admin features add significant scope.","answer_type":"single_choice","options":[
+      {"id":"yes","label":"Yes, admin area needed","statement":"An admin management area is required.","polarity":"include"},
+      {"id":"no","label":"No admin area","statement":"An admin management area is not required.","polarity":"exclude"}
+    ]},
+    {"slot_id":"integrations.external","label":"External integrations","category":"technical","blocks":"quote","project_types":["website","web_app"],"order":9,"question":"Do you need any external integrations (email, CRM, analytics, shipping, etc.)?","why":"Integrations add dependencies and risk.","answer_type":"free_text","options":[]},
+    {"slot_id":"content.responsibility","label":"Content responsibility","category":"content","blocks":"quote","project_types":["website","web_app"],"order":10,"question":"Who will provide the content (text/images)?","why":"Content responsibility affects timeline.","answer_type":"single_choice","options":[
+      {"id":"client","label":"Client provides content","statement":"Client will provide content.","polarity":"include"},
+      {"id":"provider","label":"Provider creates content","statement":"Provider will create content.","polarity":"include"},
+      {"id":"mixed","label":"Mixed responsibility","statement":"Content responsibility will be shared between client and provider.","polarity":"include"}
+    ]},
+    {"slot_id":"design.direction","label":"Design direction","category":"design","blocks":"build","project_types":["website","web_app"],"order":11,"question":"Do you have design references or a preferred style?","why":"Design direction prevents rework.","answer_type":"free_text","options":[]},
+    {"slot_id":"platform.responsive","label":"Mobile/responsive support","category":"technical","blocks":"build","project_types":["website","web_app"],"order":12,"question":"Should it work well on mobile devices?","why":"Responsive support affects design and testing.","answer_type":"single_choice","options":[
+      {"id":"yes","label":"Yes, mobile responsive","statement":"Mobile responsive support is required.","polarity":"include"},
+      {"id":"no","label":"Desktop only","statement":"Mobile responsive support is not required.","polarity":"exclude"}
+    ]},
+    {"slot_id":"timeline.deadline","label":"Timeline/deadline","category":"timeline","blocks":"quote","project_types":["website","web_app"],"order":13,"question":"By what date do you need this delivered?","why":"Timeline affects feasibility and quote.","answer_type":"free_text","options":[]},
+    {"slot_id":"budget.range","label":"Budget range","category":"budget","blocks":"quote","project_types":["website","web_app"],"order":14,"question":"What is your budget range?","why":"Budget sets realistic scope.","answer_type":"free_text","options":[]},
+    {"slot_id":"hosting.domain","label":"Hosting and domain","category":"technical","blocks":"build","project_types":["website","web_app"],"order":15,"question":"Who will handle hosting and domain?","why":"Hosting/domain ownership affects launch.","answer_type":"single_choice","options":[
+      {"id":"client","label":"Client handles hosting/domain","statement":"Client will handle hosting and domain.","polarity":"include"},
+      {"id":"provider","label":"Provider handles hosting/domain","statement":"Provider will handle hosting and domain.","polarity":"include"},
+      {"id":"tbd","label":"To be decided","statement":"Hosting and domain responsibility is to be decided.","polarity":"include"}
+    ]},
+    {"slot_id":"acceptance.definition","label":"Definition of completion","category":"responsibility","blocks":"build","project_types":["website","web_app"],"order":16,"question":"How will we know the project is complete/accepted?","why":"Acceptance criteria prevent disputes.","answer_type":"free_text","options":[]},
+    {"slot_id":"revisions.limit","label":"Revision limit","category":"responsibility","blocks":"quote","project_types":["website","web_app"],"order":17,"question":"How many revision rounds are included?","why":"Revision limits control scope creep.","answer_type":"free_text","options":[]},
+    {"slot_id":"support.maintenance","label":"Support/maintenance","category":"responsibility","blocks":"build","project_types":["website","web_app"],"order":18,"question":"Do you need support or maintenance after launch?","why":"Post-launch support affects scope and pricing.","answer_type":"single_choice","options":[
+      {"id":"yes","label":"Yes, support needed","statement":"Post-launch support/maintenance is required.","polarity":"include"},
+      {"id":"no","label":"No support","statement":"Post-launch support/maintenance is not required.","polarity":"exclude"}
+    ]}
+  ]
+}
