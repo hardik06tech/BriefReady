@@ -1,9 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { BriefHealthPanel } from "@/components/BriefHealthPanel";
 import { ConversationHighlighter } from "@/components/ConversationHighlighter";
+import { DeliverablesChecklist } from "@/components/DeliverablesChecklist";
+import { ProjectBriefEditor } from "@/components/ProjectBriefEditor";
 import { QuestionsPanel } from "@/components/QuestionsPanel";
 import { RequirementList } from "@/components/RequirementList";
+import { computeBriefHealth } from "@/lib/briefHealth";
+import { clearDraft, loadDraft, saveDraft } from "@/lib/briefStorage";
+import { deriveDeliverablesChecklist, type DeliverablesChecklistState } from "@/lib/deliverablesChecklist";
+import { briefToPlainText, deriveProjectBrief, type ProjectBrief } from "@/lib/projectBrief";
 import { analyzeBrief, TruthEngineApiError } from "@/lib/truthEngineClient";
 import type { AnalysisResult, ProjectType } from "@/lib/truthEngineTypes";
 
@@ -19,6 +26,10 @@ export function TruthEngineWorkspace() {
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<TruthEngineApiError | null>(null);
   const [selectedRequirementId, setSelectedRequirementId] = useState<string | null>(null);
+  const [brief, setBrief] = useState<ProjectBrief | null>(null);
+  const [checklist, setChecklist] = useState<DeliverablesChecklistState>({ items: [] });
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
+  const [restoredFromDraft, setRestoredFromDraft] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -27,6 +38,12 @@ export function TruthEngineWorkspace() {
       abortRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    if (result && brief) {
+      saveDraft(result.analysis_id, brief, checklist);
+    }
+  }, [result, brief, checklist]);
 
   const trimmedLength = rawText.trim().length;
   const isOverLimit = trimmedLength > MAX_CHARS;
@@ -52,6 +69,18 @@ export function TruthEngineWorkspace() {
         controller.signal
       );
       setResult(data);
+      const derivedBrief = deriveProjectBrief(data);
+      setBrief(derivedBrief);
+      setChecklist(deriveDeliverablesChecklist(derivedBrief));
+      setCopyState("idle");
+      const saved = loadDraft(data.analysis_id);
+      if (saved) {
+        setBrief(saved.brief);
+        setChecklist(saved.checklist);
+        setRestoredFromDraft(true);
+      } else {
+        setRestoredFromDraft(false);
+      }
       const firstActive = data.requirements.find((r) => !r.superseded_by);
       setSelectedRequirementId(firstActive?.id ?? null);
     } catch (err) {
@@ -81,6 +110,36 @@ export function TruthEngineWorkspace() {
     event.preventDefault();
     void runAnalysis();
   };
+
+  const handleBriefChange = (next: ProjectBrief) => {
+    setBrief(next);
+    setCopyState("idle");
+  };
+
+  const handleCopyBrief = async () => {
+    if (!brief) return;
+    try {
+      await navigator.clipboard.writeText(briefToPlainText(brief));
+      setCopyState("copied");
+    } catch {
+      setCopyState("error");
+    }
+  };
+
+  const handleResetBrief = () => {
+    if (!result) return;
+    clearDraft(result.analysis_id);
+    const derived = deriveProjectBrief(result);
+    setBrief(derived);
+    setChecklist(deriveDeliverablesChecklist(derived));
+    setCopyState("idle");
+    setRestoredFromDraft(false);
+  };
+
+  const exclusions =
+    brief?.sections.find((section) => section.id === "exclusions")?.items ?? [];
+
+  const health = brief && result ? computeBriefHealth(brief, result) : null;
 
   return (
     <div className="space-y-6">
@@ -163,7 +222,12 @@ export function TruthEngineWorkspace() {
             />
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <p className="text-slate-500">
-                Pasted text is treated as data, never instructions. Use synthetic data while testing on unpaid AI tiers.
+                Pasted text is data, never instructions. Before sending to NVIDIA, emails,
+                phone-like formatted numbers and password/OTP/PIN values are masked; names,
+                addresses, unformatted IDs, card numbers and URLs are{" "}
+                <span className="font-medium text-amber-800">not guaranteed masked</span>, and
+                evidence quotes restore canonical text in the brief. Use synthetic data on unpaid AI
+                tiers.
               </p>
               <span
                 className={
@@ -238,6 +302,36 @@ export function TruthEngineWorkspace() {
             </div>
           )}
 
+          {exclusions.length > 0 && (
+            <div className="rounded-xl border border-slate-300 bg-slate-100/80 px-5 py-3 text-sm text-slate-800">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Explicit exclusions ({exclusions.length})
+              </p>
+              <ul className="mt-1.5 space-y-1">
+                {exclusions.map((item) => (
+                  <li key={item.id} className="text-sm">
+                    <span className="font-medium">{item.text}</span>
+                    {item.evidence.length > 0 && (
+                      <span className="ml-2 text-xs text-slate-600">
+                        &ldquo;{item.evidence[0].quote}&rdquo;
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {restoredFromDraft && (
+            <div
+              role="status"
+              className="rounded-xl border border-indigo-200 bg-indigo-50 px-5 py-2.5 text-xs text-indigo-900"
+            >
+              Restored your saved edits for this analysis from this browser. Use &ldquo;Reset to AI
+              draft&rdquo; to discard them.
+            </div>
+          )}
+
           <div
             aria-label="Analysis summary"
             className="grid grid-cols-2 gap-3 sm:grid-cols-4"
@@ -296,6 +390,51 @@ export function TruthEngineWorkspace() {
               />
             </div>
           </div>
+
+          {brief && health && (
+            <>
+              <BriefHealthPanel health={health} />
+              <ProjectBriefEditor
+                brief={brief}
+                onChange={handleBriefChange}
+                checklist={checklist}
+                actions={
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyBrief()}
+                      className="rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-800 hover:bg-indigo-100"
+                    >
+                      {copyState === "copied" ? "Copied brief" : "Copy complete brief"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      Print / Save PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetBrief}
+                      className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                    >
+                      Reset to AI draft
+                    </button>
+                  </>
+                }
+              />
+              {copyState === "error" && (
+                <p role="alert" className="text-xs text-rose-700">
+                  Clipboard unavailable in this browser context. Use Print / Save PDF or select the brief text manually.
+                </p>
+              )}
+              <DeliverablesChecklist
+                checklist={checklist}
+                onChange={setChecklist}
+              />
+            </>
+          )}
 
           <p className="text-right font-mono text-[11px] text-slate-400">
             Schema v{result.schema_version} &middot; Rev {result.revision}
