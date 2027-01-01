@@ -39,6 +39,7 @@ export type BriefItem = {
   evidence: BriefEvidence[];
   requirementId: string | null;
   slotId: string | null;
+  slotIds: string[];
   edited: boolean;
   originalText: string;
 };
@@ -173,6 +174,7 @@ export function deriveProjectBrief(analysis: AnalysisResult): ProjectBrief {
       })),
       requirementId: req.id,
       slotId: req.slot_ids[0] ?? null,
+      slotIds: [...req.slot_ids],
       edited: false,
       originalText: req.statement,
     });
@@ -189,6 +191,7 @@ export function deriveProjectBrief(analysis: AnalysisResult): ProjectBrief {
       evidence: [],
       requirementId: null,
       slotId: missing.slot_id,
+      slotIds: [missing.slot_id],
       edited: false,
       originalText: "",
     });
@@ -206,6 +209,7 @@ export function deriveProjectBrief(analysis: AnalysisResult): ProjectBrief {
       evidence: [],
       requirementId: null,
       slotId: null,
+      slotIds: [],
       edited: false,
       originalText: question.text,
     });
@@ -223,6 +227,7 @@ export function deriveProjectBrief(analysis: AnalysisResult): ProjectBrief {
       evidence: [],
       requirementId: ambiguity.requirement_id,
       slotId: null,
+      slotIds: [],
       edited: false,
       originalText: "",
     });
@@ -255,6 +260,7 @@ export function deriveProjectBrief(analysis: AnalysisResult): ProjectBrief {
         evidence: [],
         requirementId: null,
         slotId: null,
+        slotIds: [],
         edited: false,
         originalText: text,
       });
@@ -299,7 +305,7 @@ export function updateBriefItem(
                 : {
                     ...item,
                     text,
-                    edited: text !== item.originalText,
+                    edited: item.source === "client_evidence" && text !== item.originalText,
                   }
             ),
           }
@@ -322,6 +328,7 @@ export function addBriefItem(
     evidence: [],
     requirementId: null,
     slotId: null,
+    slotIds: [],
     edited: false,
     originalText: trimmed,
   };

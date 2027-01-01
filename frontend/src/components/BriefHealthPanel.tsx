@@ -44,7 +44,7 @@ export function BriefHealthPanel({ health }: Props) {
               {health.completenessPct}%
             </span>
             <p className="text-[11px] text-slate-500">
-              {health.filledCoreSections} / {health.coreSectionCount} core sections with client-backed content
+              {health.filledCoreSections} / {health.coreSectionCount} core sections with confirmed client statements
             </p>
           </div>
         </div>

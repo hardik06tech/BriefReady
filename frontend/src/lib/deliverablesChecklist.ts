@@ -1,4 +1,8 @@
-import { effectiveConfidence, type ProjectBrief } from "./projectBrief.ts";
+import {
+  effectiveConfidence,
+  type BriefSectionId,
+  type ProjectBrief,
+} from "./projectBrief.ts";
 
 export type ChecklistStatus = "pending" | "in_progress" | "done";
 
@@ -8,6 +12,7 @@ export type ChecklistItem = {
   status: ChecklistStatus;
   source: "brief" | "template" | "custom";
   briefItemId: string | null;
+  briefSectionId: BriefSectionId | null;
 };
 
 export type DeliverablesChecklistState = {
@@ -48,7 +53,7 @@ export function deriveDeliverablesChecklist(brief: ProjectBrief): DeliverablesCh
     if (!section) continue;
     for (const entry of section.items) {
       if (items.length >= 12) break;
-      if (effectiveConfidence(entry) === "unconfirmed") continue;
+      if (effectiveConfidence(entry) !== "confirmed") continue;
       if (entry.source === "system_notice") continue;
       items.push({
         id: `DC-${entry.id}`,
@@ -56,6 +61,7 @@ export function deriveDeliverablesChecklist(brief: ProjectBrief): DeliverablesCh
         status: "pending",
         source: "brief",
         briefItemId: entry.id,
+        briefSectionId: sectionId,
       });
     }
   }
@@ -67,9 +73,73 @@ export function deriveDeliverablesChecklist(brief: ProjectBrief): DeliverablesCh
         status: "pending",
         source: "template",
         briefItemId: null,
+        briefSectionId: null,
       });
     });
   }
+  return { items };
+}
+
+const MAX_BRIEF_CHECKLIST_ITEMS = 12;
+
+export function syncChecklistWithBrief(
+  state: DeliverablesChecklistState,
+  brief: ProjectBrief
+): DeliverablesChecklistState {
+  const briefItems = new Map<string, { sectionId: BriefSectionId; text: string; confirmedDeliverable: boolean }>();
+  for (const section of brief.sections) {
+    for (const entry of section.items) {
+      briefItems.set(entry.id, {
+        sectionId: section.id,
+        text: entry.text,
+        confirmedDeliverable: effectiveConfidence(entry) === "confirmed" && entry.source !== "system_notice",
+      });
+    }
+  }
+
+  const seen = new Set<string>();
+  const items: ChecklistItem[] = [];
+  for (const entry of state.items) {
+    if (entry.briefItemId === null) {
+      items.push(entry);
+      continue;
+    }
+    if (seen.has(entry.briefItemId)) continue;
+    const match = briefItems.get(entry.briefItemId);
+    if (!match) continue;
+    seen.add(entry.briefItemId);
+    if (!match.confirmedDeliverable) continue;
+    items.push({
+      ...entry,
+      label: match.text,
+      briefSectionId: match.sectionId,
+    });
+  }
+
+  const addEligible = (entry: { id: string }) => {
+    if (items.filter((item) => item.source === "brief").length >= MAX_BRIEF_CHECKLIST_ITEMS) return;
+    if (seen.has(entry.id)) return;
+    const match = briefItems.get(entry.id);
+    if (!match || !match.confirmedDeliverable) return;
+    items.push({
+      id: `DC-${entry.id}`,
+      label: match.text,
+      status: "pending",
+      source: "brief",
+      briefItemId: entry.id,
+      briefSectionId: match.sectionId,
+    });
+    seen.add(entry.id);
+  };
+
+  for (const sectionId of CHECKLIST_SOURCE_SECTIONS) {
+    const section = brief.sections.find((entry) => entry.id === sectionId);
+    if (!section) continue;
+    for (const entry of section.items) {
+      addEligible(entry);
+    }
+  }
+
   return { items };
 }
 
@@ -115,6 +185,7 @@ export function addChecklistItem(
         status: "pending",
         source: "custom",
         briefItemId: null,
+        briefSectionId: null,
       },
     ],
   };

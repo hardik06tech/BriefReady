@@ -16,6 +16,7 @@ export type RiskIndicator = {
 export type BriefHealth = {
   completenessPct: number;
   filledCoreSections: number;
+  unclearOnlySections: number;
   coreSectionCount: number;
   confirmedCount: number;
   unclearCount: number;
@@ -57,12 +58,17 @@ export function computeBriefHealth(
     }
   }
 
-  const filledCoreSections = brief.sections.filter((section) => {
-    if (!CORE_SECTION_IDS.includes(section.id as (typeof CORE_SECTION_IDS)[number])) {
-      return false;
-    }
-    return section.items.some((item) => effectiveConfidence(item) !== "unconfirmed");
-  }).length;
+  const coreSections = brief.sections.filter((section) =>
+    CORE_SECTION_IDS.includes(section.id as (typeof CORE_SECTION_IDS)[number])
+  );
+  const filledCoreSections = coreSections.filter((section) =>
+    section.items.some((item) => effectiveConfidence(item) === "confirmed")
+  ).length;
+  const unclearOnlySections = coreSections.filter(
+    (section) =>
+      !section.items.some((item) => effectiveConfidence(item) === "confirmed") &&
+      section.items.some((item) => effectiveConfidence(item) === "unclear")
+  ).length;
 
   const coreSectionCount = CORE_SECTION_IDS.length;
   const completenessPct = Math.round((filledCoreSections / coreSectionCount) * 100);
@@ -70,8 +76,8 @@ export function computeBriefHealth(
   const confirmedSlots = new Set(
     brief.sections.flatMap((section) =>
       section.items
-        .filter((item) => effectiveConfidence(item) === "confirmed" && item.slotId)
-        .map((item) => item.slotId as string)
+        .filter((item) => effectiveConfidence(item) === "confirmed")
+        .flatMap((item) => [...item.slotIds, ...(item.slotId ? [item.slotId] : [])])
     )
   );
   const buildMissing = analysis.missing_items.filter(
@@ -112,6 +118,16 @@ export function computeBriefHealth(
       level: "medium",
       label: `${unclearCount} unclear client statement(s)`,
       detail: "These statements have vague or conflicting wording and need client confirmation.",
+    });
+  }
+
+  if (unclearOnlySections > 0) {
+    risks.push({
+      id: "unclear-only-sections",
+      level: "medium",
+      label: `${unclearOnlySections} core section(s) have only unclear statements`,
+      detail:
+        "Vague client statements are not counted as completed scope. Confirm exact wording with the client.",
     });
   }
 
@@ -173,6 +189,7 @@ export function computeBriefHealth(
   return {
     completenessPct,
     filledCoreSections,
+    unclearOnlySections,
     coreSectionCount,
     confirmedCount,
     unclearCount,

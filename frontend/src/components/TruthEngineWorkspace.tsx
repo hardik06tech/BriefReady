@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BriefHealthPanel } from "@/components/BriefHealthPanel";
 import { ConversationHighlighter } from "@/components/ConversationHighlighter";
 import { DeliverablesChecklist } from "@/components/DeliverablesChecklist";
@@ -8,18 +8,55 @@ import { ProjectBriefEditor } from "@/components/ProjectBriefEditor";
 import { QuestionsPanel } from "@/components/QuestionsPanel";
 import { RequirementList } from "@/components/RequirementList";
 import { computeBriefHealth } from "@/lib/briefHealth";
-import { clearDraft, loadDraft, saveDraft } from "@/lib/briefStorage";
-import { deriveDeliverablesChecklist, type DeliverablesChecklistState } from "@/lib/deliverablesChecklist";
-import { briefToPlainText, deriveProjectBrief, type ProjectBrief } from "@/lib/projectBrief";
+import {
+  clearLegacyDrafts,
+  clearSession,
+  loadSession,
+  saveSession,
+  type StoredSession,
+} from "@/lib/briefStorage";
+import {
+  deriveDeliverablesChecklist,
+  syncChecklistWithBrief,
+  type DeliverablesChecklistState,
+} from "@/lib/deliverablesChecklist";
+import {
+  briefToPlainText,
+  CONFIDENCE_LABELS,
+  deriveProjectBrief,
+  effectiveConfidence,
+  type ProjectBrief,
+} from "@/lib/projectBrief";
 import { analyzeBrief, TruthEngineApiError } from "@/lib/truthEngineClient";
 import type { AnalysisResult, ProjectType } from "@/lib/truthEngineTypes";
 
 const MAX_CHARS = 20_000;
+const SAVE_DEBOUNCE_MS = 400;
 
 const SAMPLE_BRIEF =
   "I want a modern e-commerce website with payment integration. No blog needed. Target launch date is 2026-12-31.";
 
+function makeSession(
+  result: AnalysisResult,
+  rawText: string,
+  projectType: ProjectType,
+  brief: ProjectBrief,
+  checklist: DeliverablesChecklistState
+): StoredSession {
+  return {
+    version: 2,
+    analysisId: result.analysis_id,
+    result,
+    rawText,
+    projectType,
+    brief,
+    checklist,
+    savedAt: 0,
+  };
+}
+
 export function TruthEngineWorkspace() {
+  const [hydrated, setHydrated] = useState(false);
   const [projectType, setProjectType] = useState<ProjectType>("website");
   const [rawText, setRawText] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -30,20 +67,104 @@ export function TruthEngineWorkspace() {
   const [checklist, setChecklist] = useState<DeliverablesChecklistState>({ items: [] });
   const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
   const [restoredFromDraft, setRestoredFromDraft] = useState(false);
+  const [storageNotice, setStorageNotice] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const skipNextSaveRef = useRef(false);
+  const pendingSaveRef = useRef(false);
+  const latestSessionRef = useRef<StoredSession | null>(null);
+
+  const persistSession = useCallback((session: StoredSession) => {
+    const outcome = saveSession(session);
+    if (!outcome.ok) {
+      setStorageNotice(outcome.message);
+    } else {
+      setStorageNotice(null);
+    }
+  }, []);
 
   useEffect(() => {
+    const flushPendingSave = () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (pendingSaveRef.current && latestSessionRef.current) {
+        saveSession(latestSessionRef.current);
+        pendingSaveRef.current = false;
+      }
+    };
+
+    let cancelled = false;
+    const restore = () => {
+      if (cancelled) return;
+      clearLegacyDrafts();
+      const loaded = loadSession();
+      if (loaded.status === "ok") {
+        const syncedChecklist = syncChecklistWithBrief(
+          loaded.session.checklist,
+          loaded.session.brief
+        );
+        skipNextSaveRef.current = true;
+        setProjectType(loaded.session.projectType);
+        setRawText(loaded.session.rawText);
+        setResult(loaded.session.result);
+        setBrief(loaded.session.brief);
+        setChecklist(syncedChecklist);
+        const firstActive = loaded.session.result.requirements.find((r) => !r.superseded_by);
+        setSelectedRequirementId(firstActive?.id ?? null);
+        setRestoredFromDraft(true);
+        latestSessionRef.current = { ...loaded.session, checklist: syncedChecklist };
+      } else if (loaded.status === "invalid") {
+        setStorageNotice(
+          "Saved draft in this browser was invalid and has been discarded. Start a new analysis."
+        );
+      } else if (loaded.status === "error") {
+        setStorageNotice(loaded.message);
+      }
+      setHydrated(true);
+    };
+
+    const restoreTimer = window.setTimeout(restore, 0);
+    window.addEventListener("pagehide", flushPendingSave);
     return () => {
+      cancelled = true;
+      window.clearTimeout(restoreTimer);
       abortRef.current?.abort();
+      window.removeEventListener("pagehide", flushPendingSave);
+      flushPendingSave();
     };
   }, []);
 
   useEffect(() => {
-    if (result && brief) {
-      saveDraft(result.analysis_id, brief, checklist);
+    if (!hydrated || !result || !brief) {
+      latestSessionRef.current = null;
+      return;
     }
-  }, [result, brief, checklist]);
+    const session = makeSession(result, rawText, projectType, brief, checklist);
+    latestSessionRef.current = session;
+
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      pendingSaveRef.current = false;
+      return;
+    }
+
+    pendingSaveRef.current = true;
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      pendingSaveRef.current = false;
+      persistSession(session);
+    }, SAVE_DEBOUNCE_MS);
+
+    return () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, [hydrated, result, rawText, projectType, brief, checklist, persistSession]);
 
   const trimmedLength = rawText.trim().length;
   const isOverLimit = trimmedLength > MAX_CHARS;
@@ -68,21 +189,17 @@ export function TruthEngineWorkspace() {
         },
         controller.signal
       );
-      setResult(data);
       const derivedBrief = deriveProjectBrief(data);
+      const derivedChecklist = deriveDeliverablesChecklist(derivedBrief);
+      skipNextSaveRef.current = true;
+      setResult(data);
       setBrief(derivedBrief);
-      setChecklist(deriveDeliverablesChecklist(derivedBrief));
+      setChecklist(derivedChecklist);
       setCopyState("idle");
-      const saved = loadDraft(data.analysis_id);
-      if (saved) {
-        setBrief(saved.brief);
-        setChecklist(saved.checklist);
-        setRestoredFromDraft(true);
-      } else {
-        setRestoredFromDraft(false);
-      }
+      setRestoredFromDraft(false);
       const firstActive = data.requirements.find((r) => !r.superseded_by);
       setSelectedRequirementId(firstActive?.id ?? null);
+      persistSession(makeSession(data, rawText.trim(), projectType, derivedBrief, derivedChecklist));
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         return;
@@ -113,6 +230,7 @@ export function TruthEngineWorkspace() {
 
   const handleBriefChange = (next: ProjectBrief) => {
     setBrief(next);
+    setChecklist((prev) => syncChecklistWithBrief(prev, next));
     setCopyState("idle");
   };
 
@@ -128,12 +246,20 @@ export function TruthEngineWorkspace() {
 
   const handleResetBrief = () => {
     if (!result) return;
-    clearDraft(result.analysis_id);
+    skipNextSaveRef.current = true;
+    pendingSaveRef.current = false;
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const cleared = clearSession();
+    setStorageNotice(cleared.ok ? null : cleared.message);
     const derived = deriveProjectBrief(result);
     setBrief(derived);
     setChecklist(deriveDeliverablesChecklist(derived));
     setCopyState("idle");
     setRestoredFromDraft(false);
+    latestSessionRef.current = null;
   };
 
   const exclusions =
@@ -284,6 +410,15 @@ export function TruthEngineWorkspace() {
         </div>
       )}
 
+      {storageNotice && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-xs text-amber-900"
+        >
+          {storageNotice}
+        </div>
+      )}
+
       {result && (
         <div className="space-y-6">
           {result.status === "partial" && (
@@ -311,6 +446,10 @@ export function TruthEngineWorkspace() {
                 {exclusions.map((item) => (
                   <li key={item.id} className="text-sm">
                     <span className="font-medium">{item.text}</span>
+                    <span className="ml-2 rounded-full border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700">
+                      {CONFIDENCE_LABELS[effectiveConfidence(item)]}
+                      {item.edited ? " · Edited" : ""}
+                    </span>
                     {item.evidence.length > 0 && (
                       <span className="ml-2 text-xs text-slate-600">
                         &ldquo;{item.evidence[0].quote}&rdquo;
@@ -327,7 +466,7 @@ export function TruthEngineWorkspace() {
               role="status"
               className="rounded-xl border border-indigo-200 bg-indigo-50 px-5 py-2.5 text-xs text-indigo-900"
             >
-              Restored your saved edits for this analysis from this browser. Use &ldquo;Reset to AI
+              Restored your saved analysis and brief edits from this browser. Use &ldquo;Reset to AI
               draft&rdquo; to discard them.
             </div>
           )}
